@@ -2,7 +2,8 @@
   "use strict";
   const refs = window.BusPassInternals;
   if (!refs) return;
-  const { Auth, CardManager } = refs;
+  const { Auth, CardManager, PollingManager } = refs;
+  const validId = id => /^[1-9]\d*$/.test(String(id)) && Number.isSafeInteger(Number(id));
   // Sessão por aba: não mantém cópias locais de senhas, cartões e saldo.
   localStorage.removeItem("buspass.users.v1");
   localStorage.removeItem("buspass.session.v1");
@@ -16,7 +17,7 @@
   Auth.getSession = function() {
     try {
       const session = JSON.parse(sessionStorage.getItem(this.SESSION_KEY) || "null");
-      if (!session?.token || !session.id || !session.email || session.expiresAt <= Date.now()) {
+      if (!session?.token || !validId(session.id) || !session.email || session.expiresAt <= Date.now()) {
         sessionStorage.removeItem(this.SESSION_KEY);
         return null;
       }
@@ -27,6 +28,7 @@
     }
   };
   Auth.logout = function() {
+    PollingManager.stop();
     sessionStorage.removeItem(this.SESSION_KEY);
     localStorage.removeItem(this.SESSION_KEY);
   };
@@ -40,7 +42,7 @@
         nome:data.nome.trim(), email:data.email.trim().toLowerCase(),
         cpf:this.onlyDigits(data.cpf), senha:data.senha
       });
-      if (!response.token) throw new Error("O servidor não retornou uma sessão válida.");
+      if (!response?.token || !validId(response.id)) throw new Error("O servidor não retornou uma sessão válida.");
       const session = { id:response.id, nome:response.nome, email:response.email,
         cpf:response.cpf, token:response.token, expiresInSeconds:response.expiresInSeconds };
       this.saveSession(session);
@@ -51,7 +53,7 @@
     if (!email || !senha) return {ok:false,msg:"Informe e-mail e senha."};
     try {
       const response = await API.login({email:email.trim().toLowerCase(),senha});
-      if (!response.token) throw new Error("Servidor desatualizado: token de acesso ausente.");
+      if (!response?.token || !validId(response.id)) throw new Error("Servidor desatualizado: token de acesso ausente.");
       const session = { id:response.id, nome:response.nome, email:response.email,
         cpf:response.cpf, token:response.token, expiresInSeconds:response.expiresInSeconds };
       this.saveSession(session);
