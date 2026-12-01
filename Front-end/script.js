@@ -3324,35 +3324,28 @@
 
   const PollingManager = {
     intervalId: null,
-
+    busy: false,
     start(usuarioId) {
-      if (!usuarioId) return;
-      if (this.intervalId) return;
-
-      console.log("Iniciando polling de saldo para usuário:", usuarioId);
+      if (!/^[1-9]\d*$/.test(String(usuarioId)) || this.intervalId) return;
       this.intervalId = setInterval(async () => {
+        if (this.busy || document.hidden) return;
+        if (String(Auth.getSession()?.id) !== String(usuarioId)) { this.stop(); return; }
+        this.busy = true;
         try {
           const cards = await API.listarCartoes(usuarioId);
-          if (cards && !cards.offline) {
-            const container = $("#cardList");
-            if (container) {
-              cards.forEach(card => {
-                const saldoReais = (card.saldoCentavos / 100).toFixed(2);
-                CardManager.updateCardBalanceUI(container, card.id, saldoReais);
-              });
-            }
-          }
-        } catch (e) {
-          console.warn("Erro no polling de saldo:", e);
-        }
-      }, 5000); // Verifica a cada 5 segundos
+          const container = $("#cardList");
+          if (container && Array.isArray(cards)) cards.forEach(card => {
+            CardManager.updateCardBalanceUI(container, card.id, (card.saldoCentavos / 100).toFixed(2));
+          });
+        } catch (error) {
+          if ([400,401,403,404].includes(error.status)) this.stop();
+          console.warn("Falha na atualização de saldo:", error.message);
+        } finally { this.busy = false; }
+      }, 5000);
     },
-
     stop() {
-      if (this.intervalId) {
-        clearInterval(this.intervalId);
-        this.intervalId = null;
-      }
+      if (this.intervalId) clearInterval(this.intervalId);
+      this.intervalId = null;
     }
   };
 
