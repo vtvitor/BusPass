@@ -5,27 +5,32 @@ const API = (() => {
       try { return JSON.parse(sessionStorage.getItem("buspass.session.v1") || "null"); }
       catch { return null; }
     })();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), path.startsWith("/auth/") ? 60000 : 30000);
     let response;
+    let text;
     try {
       response = await fetch(BASE + path, {
-        ...options,
+        ...options, signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
           ...(session?.token ? { Authorization: "Bearer " + session.token } : {}),
           ...(options.headers || {})
         }
       });
-    } catch {
-      throw new Error("Sem conexão com a API. Confira sua internet e tente novamente.");
-    }
-    const text = await response.text();
+      text = await response.text();
+    } catch (error) {
+      throw new Error(error.name === "AbortError" ? "O servidor demorou a responder. Confira se a operação foi concluída antes de tentar novamente." : "Sem conexão com a API. Confira sua internet e tente novamente.");
+    } finally { clearTimeout(timeout); }
     let body;
     try { body = text ? JSON.parse(text) : null; } catch { body = null; }
     if (!response.ok) {
       if (response.status === 401 && !path.startsWith("/auth/")) {
         sessionStorage.removeItem("buspass.session.v1");
       }
-      throw new Error(body?.message || body?.detail || "Erro " + response.status);
+      const error = new Error(body?.message || body?.detail || "Erro " + response.status);
+      error.status = response.status;
+      throw error;
     }
     return body;
   }
